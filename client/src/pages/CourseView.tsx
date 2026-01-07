@@ -2,18 +2,33 @@ import React, { useState, useEffect, useRef } from "react";
 import { useRoute } from "wouter";
 import { CourseLayout } from "@/components/layout/CourseLayout";
 import { SlideBlock } from "@/components/slide/SlideBlock";
-import { MOCK_COURSE } from "@/lib/mockData";
+import { Course, getStoredCourses, saveCourse } from "@/lib/mockData";
 import { toast } from "@/hooks/use-toast";
+import { Loader2 } from "lucide-react";
 
 export default function CourseView() {
   const [, params] = useRoute("/course/:id");
-  const [activeUnitId, setActiveUnitId] = useState(MOCK_COURSE.units[0].id);
+  const [course, setCourse] = useState<Course | null>(null);
+  const [activeUnitId, setActiveUnitId] = useState<string | undefined>();
   const [isUpdating, setIsUpdating] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  
   const scrollRef = useRef<HTMLDivElement>(null);
   const unitRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
-  // Mock course loading
-  const course = MOCK_COURSE;
+  useEffect(() => {
+    // Simulate API fetch
+    const timer = setTimeout(() => {
+      const courses = getStoredCourses();
+      const found = courses.find(c => c.id === params?.id);
+      if (found) {
+        setCourse(found);
+        setActiveUnitId(found.units[0].id);
+      }
+      setIsLoading(false);
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [params?.id]);
 
   const handleUnitSelect = (unitId: string) => {
     setActiveUnitId(unitId);
@@ -26,36 +41,42 @@ export default function CourseView() {
   const handleUpdate = () => {
     setIsUpdating(true);
     toast({
-      title: "Syncing with OneDrive",
-      description: "Checking presentation for changes...",
+      title: "Syncing with Source",
+      description: "Checking for presentation updates...",
     });
     
     setTimeout(() => {
+      if (course) {
+        const updatedCourse = {
+          ...course,
+          lastUpdated: new Date().toLocaleString()
+        };
+        setCourse(updatedCourse);
+        saveCourse(updatedCourse);
+      }
       setIsUpdating(false);
       toast({
-        title: "Up to date",
-        description: "Course content matches the source presentation.",
-        variant: "default",
+        title: "Successfully Synced",
+        description: "Course content is now up to date.",
       });
     }, 2000);
   };
 
-  // Setup intersection observer to update active unit on scroll
   useEffect(() => {
+    if (!course) return;
+
     const observer = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
           if (entry.isIntersecting) {
-            // Logic could be refined to detect which one takes up most space
-            // For now, simple detection
             setActiveUnitId(entry.target.id);
           }
         });
       },
       {
         root: scrollRef.current,
-        threshold: 0.2, // Trigger when 20% of the unit is visible
-        rootMargin: "-10% 0px -50% 0px" // Bias towards top
+        threshold: 0.1,
+        rootMargin: "-10% 0px -70% 0px"
       }
     );
 
@@ -66,7 +87,26 @@ export default function CourseView() {
     return () => observer.disconnect();
   }, [course]);
 
-  if (!course) return <div>Course not found</div>;
+  if (isLoading) {
+    return (
+      <div className="h-screen w-full flex flex-col items-center justify-center bg-background">
+        <Loader2 className="w-10 h-10 text-primary animate-spin mb-4" />
+        <p className="text-muted-foreground animate-pulse font-medium">Loading course material...</p>
+      </div>
+    );
+  }
+
+  if (!course) {
+    return (
+      <div className="h-screen w-full flex flex-col items-center justify-center bg-background p-4 text-center">
+        <h2 className="text-2xl font-serif font-bold mb-2">Course Not Found</h2>
+        <p className="text-muted-foreground mb-6">The course you're looking for doesn't exist or has been removed.</p>
+        <button onClick={() => window.location.href = "/"} className="text-primary font-medium hover:underline">
+          Return to Dashboard
+        </button>
+      </div>
+    );
+  }
 
   return (
     <CourseLayout
@@ -95,8 +135,6 @@ export default function CourseView() {
                   className={index === 0 ? "mb-0" : "mb-0 border-b border-gray-100"} 
                 />
               ))}
-              
-              {/* Gap between units */}
               <div className="h-24 bg-transparent flex items-center justify-center opacity-20 pointer-events-none">
                 <div className="w-2 h-2 rounded-full bg-slate-400 mx-1" />
                 <div className="w-2 h-2 rounded-full bg-slate-400 mx-1" />
@@ -104,7 +142,6 @@ export default function CourseView() {
               </div>
             </div>
           ))}
-          
           <div className="p-12 text-center text-muted-foreground">
             <h3 className="font-serif text-xl mb-2">End of Course</h3>
             <p>You have completed all units in this presentation.</p>
